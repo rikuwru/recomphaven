@@ -139,11 +139,14 @@ class GitHub:
             time.sleep(wait)
 
 
-def latest_release(releases):
-    """Newest published release whose tag has a digit in it."""
+def latest_release(releases, prefix=''):
+    """Newest published release whose tag has a digit in it, and starts with the prefix if the entry
+    has one ("releasePrefix", for a repository shared by several games)."""
     best = None
     for rel in releases or []:
         if rel.get('draft') or not rel.get('published_at') or not re.search(r'\d', rel.get('tag_name') or ''):
+            continue
+        if not rel['tag_name'].startswith(prefix):
             continue
         if best is None or rel['published_at'] > best['published_at']:
             best = rel
@@ -203,7 +206,8 @@ def main():
                 missing.append(entry)
                 print(f'  {entry["id"]}: not found (404) at {entry["repo"]}')
                 continue
-            releases = gh.get(f"/repos/{repo['full_name']}/releases?per_page=10")
+            prefix = entry.get('releasePrefix') or ''
+            releases = gh.get(f"/repos/{repo['full_name']}/releases?per_page={100 if prefix else 10}")
         except FetchError as err:
             errors.append((entry, str(err)))
             print(f'  {entry["id"]}: {err}')
@@ -216,7 +220,7 @@ def main():
         new = {'stars': repo['stargazers_count']}
         if repo.get('pushed_at'):
             new['updated'] = repo['pushed_at'][:10]
-        rel = latest_release(releases)
+        rel = latest_release(releases, prefix)
         if rel:
             new['version'] = rel['tag_name']
             new['versionDate'] = rel['published_at'][:10]

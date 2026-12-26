@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Work out which systems each recomp runs on (Windows, Linux, macOS, Android, Switch), from GitHub.
+"""Work out which systems each recomp runs on (Windows, Linux, macOS, Android, Switch, 3DS), from GitHub.
 
 For every entry with a github.com repo this sets:
 
-    "platforms"      a list of "windows", "linux", "macos", "android", "switch" (null when unknown)
+    "platforms"      a list of "windows", "linux", "macos", "android", "switch", "3ds" (null when unknown)
     "platformsFrom"  "release"  the newest release has downloads for them
                      "readme"   the README says it runs or builds there
                      "manual"   set by hand: never touched by this script
@@ -16,7 +16,8 @@ mentions like "Linux is planned" or "Android: coming soon".
 
 "switch" means a native Nintendo Switch build (homebrew, a .nro or .nsp download). Projects
 that port a Switch game to PC mention the Switch all over their READMEs, so for entries whose
-console is the Switch only downloads count, never the README.
+console is the Switch only downloads count, never the README. "3ds" is a native Nintendo 3DS build
+(a .3dsx or .cia download), treated the same way for 3DS games.
 
 By default only entries without platforms, and release-based entries whose
 newest release changed, are checked. Standard library only.
@@ -38,7 +39,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from refresh_stats import DATA, dump, load  # noqa: E402
 from fetch_covers import http  # noqa: E402
 
-OSES = ('windows', 'linux', 'macos', 'android', 'switch')
+OSES = ('windows', 'linux', 'macos', 'android', 'switch', '3ds')
 REPO_RE = re.compile(r'^https://github\.com/([^/]+/[^/#?]+)')
 IGNORE_ASSET = re.compile(r'\.(sha\d+|sig|asc|txt|md|json|yml|yaml|pdb|sym|ipa|vpk|pkg)$|source code', re.I)
 
@@ -47,6 +48,7 @@ LINUX_TOKENS = {'linux', 'lin64', 'lin32', 'appimage', 'ubuntu', 'debian', 'fedo
 MAC_TOKENS = {'macos', 'mac', 'osx', 'darwin', 'macosx', 'applesilicon'}
 ANDROID_TOKENS = {'android', 'apk'}
 SWITCH_TOKENS = {'switch', 'nx', 'nro', 'nsp'}
+THREEDS_TOKENS = {'3ds', 'n3ds', '3dsx'}
 
 README_OS = {
     'windows': re.compile(r'\bwindows\b|\bwin(?:64|32)\b|\.exe\b', re.I),
@@ -54,6 +56,7 @@ README_OS = {
     'macos': re.compile(r'\bmac ?os\b|\bmacos\b|apple silicon|\bmac\b(?!\s*address)|\bos ?x\b', re.I),
     'android': re.compile(r'\bandroid\b|\.apk\b', re.I),
     'switch': re.compile(r'\.nro\b|atmosphère|\batmosphere (?:cfw|custom firmware)|\bhbmenu\b|\bnintendo switch\b|\bswitch (?:homebrew|build|port|release)s?\b', re.I),
+    '3ds': re.compile(r'\.3dsx\b|\.cia\b|\b(?:new )?(?:nintendo )?3ds (?:homebrew|build|port|release|version)s?\b', re.I),
 }
 NEGATION = re.compile(
     r"not (?:yet )?(?:supported|available|built|tested|working|a target)|unsupported|untested|planned|"
@@ -75,6 +78,8 @@ def asset_os(name):
         found.add('android')
     if n.endswith(('.nro', '.nsp')) or tokens & SWITCH_TOKENS:
         found.add('switch')
+    if n.endswith(('.3dsx', '.cia')) or tokens & THREEDS_TOKENS:
+        found.add('3ds')
     return found
 
 
@@ -158,7 +163,7 @@ def main():
             oses, tag, names = from_releases(repo)
             source, evidence = 'release', names
             if not oses:
-                oses, evidence = from_readme(repo, skip=('switch',) if e['console'] == 'switch' else ())
+                oses, evidence = from_readme(repo, skip={'switch': ('switch',), '3ds': ('3ds',)}.get(e['console'], ()))
                 source, tag = 'readme', None
         except (urllib.error.URLError, OSError) as err:
             print(f'  !  {e["id"]:<40} {err}')
