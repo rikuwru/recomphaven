@@ -12,6 +12,8 @@ It copies the static files, then generates:
 - added.xml: the projects most recently added to Recomp Haven, as an RSS feed.
 - sitemap.xml and robots.txt.
 
+Links to the site's own scripts and styles get a content hash, so an update shows on a normal refresh.
+
 Usage:
     python tools/build_pages.py              # writes _site/
     python -m http.server -d _site 8000      # preview it at http://localhost:8000
@@ -152,7 +154,13 @@ def and_list(items):
     return items[0] if len(items) == 1 else ', '.join(items[:-1]) + ' and ' + items[-1]
 
 
+def all_abandoned(game):
+    return all(e['stage'] == 'abandoned' for e in game['entries'])
+
+
 def pick_label(game):
+    if all_abandoned(game):  # nothing to recommend: often the repositories are gone too
+        return 'No longer maintained'
     return 'Recommended' if game['pick']['quality'] in PLAYABLE else 'Best bet so far'
 
 
@@ -161,6 +169,9 @@ def reason(game):
     pick, rest = game['pick'], game['entries'][1:]
     if pick.get('pickNote'):
         return pick['pickNote']
+    if all_abandoned(game):
+        n = len(game['entries'])
+        return f"{'Both' if n == 2 else f'All {n}'} projects here are abandoned, so there's none to recommend right now."
     other, n = rest[0], len(game['entries'])
     tier = f"{pick['quality']} ({TIERS[pick['quality']]['label']})"
     stage = STAGES[pick['stage']]['label'].lower()
@@ -452,7 +463,8 @@ def page(game, share_url, snapshot):
         description = (f'{len(es)} projects bring {name} to PC. {pick_label(game)}: {pick["project"]} '
                        f'({pick["quality"]} tier, {STAGES[pick["stage"]]["label"].lower()}). '
                        'Compare their stage, quality, systems and features.')
-        lede = f"{len(es)} projects bring {esc(name)} to PC. Here's how they compare, and which one to start with."
+        lede = (f"{len(es)} projects set out to bring {esc(name)} to PC, but {'neither' if len(es) == 2 else 'none'} is maintained any more." if all_abandoned(game)
+                else f"{len(es)} projects bring {esc(name)} to PC. Here's how they compare, and which one to start with.")
     else:
         e = pick
         title = f'{name} · {e["project"]}'
@@ -484,7 +496,8 @@ def page(game, share_url, snapshot):
       <h2 id="gp-pick-title"><a href="#{esc(pick['id'])}">{esc(pick['project'])}</a>{by}</h2>
       <p>{esc(reason(game))}</p>
     </div>
-    {f'<a class="btn" href="{esc(pick["repo"])}" target="_blank" rel="noopener" data-visit="{esc(pick["id"])}">Repository ↗</a>' if pick.get('repo') else
+    {'' if all_abandoned(game) else
+     f'<a class="btn" href="{esc(pick["repo"])}" target="_blank" rel="noopener" data-visit="{esc(pick["id"])}">Repository ↗</a>' if pick.get('repo') else
      f'<a class="btn" href="{esc(pick["website"])}" target="_blank" rel="noopener" data-visit="{esc(pick["id"])}">Website ↗</a>' if pick.get('website') else ''}
   </section>
 
@@ -1044,6 +1057,39 @@ def versioned(path, rel):
         return f'{SITE}/{rel}?v={hashlib.sha1(f.read()).hexdigest()[:10]}'
 
 
+# A page's own scripts and styles: "app.js", "data/recomps.js", "../../styles.css". Not other sites' files.
+OWN_FILE = re.compile(r'(<(?:script|link)\b[^>]*?\s(?:src|href)=")([./]*)((?:data/)?[\w-]+\.(?:js|css))(?=")')
+
+
+def fingerprint(out):
+    """Adds a content hash to every page's script and style links ("app.js?v=1a2b3c4d5e").
+
+    GitHub Pages tells browsers to keep files for 10 minutes, and a normal refresh only asks again for
+    the page itself, so after an update visitors kept seeing the old list. A changed file now has a
+    new address, which the browser has to fetch; unchanged files are still reused.
+    """
+    marks = {}
+
+    def mark(m):
+        name = m[3]
+        if name not in marks:
+            path = os.path.join(out, *name.split('/'))
+            marks[name] = ''
+            if os.path.isfile(path):
+                with open(path, 'rb') as f:
+                    marks[name] = '?v=' + hashlib.sha1(f.read()).hexdigest()[:10]
+        return m[0] + marks[name]
+
+    for folder, _, files in os.walk(out):
+        for name in files:
+            if name.endswith('.html'):
+                path = os.path.join(folder, name)
+                with open(path, encoding='utf-8', newline='') as f:
+                    text = f.read()
+                with open(path, 'w', encoding='utf-8', newline='') as f:
+                    f.write(OWN_FILE.sub(mark, text))
+
+
 # ── Main ─────────────────────────────────────────────────
 
 def main():
@@ -1111,6 +1157,8 @@ def main():
         f.write('</urlset>\n')
     with open(os.path.join(out, 'robots.txt'), 'w', encoding='utf-8', newline='\n') as f:
         f.write(f'User-agent: *\nAllow: /\n\nSitemap: {SITE}/sitemap.xml\n')
+
+    fingerprint(out)  # last, once every page and file is in place
 
     multi = sum(1 for g in games if len(g['entries']) > 1)
     print(f'{len(entries)} recomps, {len(games)} game pages ({multi} comparing several projects) -> {out}')
