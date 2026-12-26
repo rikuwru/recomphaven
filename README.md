@@ -87,7 +87,7 @@ To try it before pushing, serve the media folder on port 8767 and build with `RH
 
 The front page opens with a wide **Trending releases** box, and under it two panels, **Latest releases** and **Newly added**.
 
-- **Trending releases** shows the top 5 trending projects one at a time, about 9 seconds each, over the game's first backdrop picture (or its box art, blurred). Its arrows and bars move between them by hand, and it pauses while pointed at. It ranks projects by how many people opened them on Recomp Haven in the last 3 days (`visitsWeek`, see "Counting visits" below), recounted by the nightly refresh so it changes every day, and there's a matching "Trending" sort. Until visits are being counted, it ranks by GitHub stars gained in the last 7 days (`starsWeek`) instead.
+- **Trending releases** shows the top 5 trending projects one at a time, about 9 seconds each, over the game's first backdrop picture (or its box art, blurred). Its arrows and bars move between them by hand, and it pauses while pointed at. It ranks projects by how many people opened them on Recomp Haven in the last 3 days (`visitsWeek`, see "Counting visits" below), recounted by the nightly refresh so it changes every day, and there's a matching "Trending" sort. Abandoned projects stay out of the box, and rank in the sort as if nobody had opened them. Until visits are being counted, it ranks by GitHub stars gained in the last 7 days (`starsWeek`) instead.
 - **Latest releases** lists the newest `version` / `versionDate` in the data, so it updates with the nightly refresh on its own. The build also makes a full list at `/releases/` and an RSS feed at `/feed.xml`. The data only keeps each project's latest release, so a project that ships twice in one day shows its newer version.
 - **Newly added** lists the projects most recently added to the catalogue, by their `added` date (the same day by stars), with the "Recently added" sort and the `/added.xml` feed beside it.
 - **Stars this week** (the green "+N" next to star counts) come from `tools/track_stars.py`, which counts them each night from GitHub's dated star list. It also saves the nightly totals to `data/stars-history.json` (two weeks of them) as a backup in case GitHub won't list the stars.
@@ -150,7 +150,9 @@ Without a token GitHub allows 60 requests an hour, and a full run needs about 37
 
 The workflow in `.github/workflows/refresh-data.yml` runs the script every night, or on demand from the Actions tab, and commits `data/recomps.js` when it changed. It only runs once the site is in a GitHub repository, and it uses the built-in token, so there's nothing to set up. On GitHub Pages, the deploy workflow publishes each refresh.
 
-Genres, stages and quality tiers stay manual, and the script never touches them. When GitHub hints that a stage is out of date (an archived repo, a stable 1.0 release, no push in a year), it lists the entry under "Suggested review", which also appears in the workflow's job summary. Moved repos and 404s are listed too, and nothing is deleted.
+Genres, stages and quality tiers stay manual, and the script never touches them. When GitHub hints that a stage is out of date (an archived repo, a stable 1.0 release, no push in a year), it lists the entry under "Suggested review", which also appears in the workflow's job summary. Moved repos are listed too, and nothing is deleted.
+
+A repository that answers 404 (not found) or 451 (blocked for legal reasons) gets a `gone` note on its entry with the day that was first seen. It's listed as gone each night, and after three nights in a row it's also under "Suggested review". Rate limits, server errors and timeouts don't count, and one successful read clears the note. While it's gone, its stars aren't added to `data/stars-history.json`.
 
 ### Projects that hand out game files
 

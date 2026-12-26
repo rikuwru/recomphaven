@@ -8,6 +8,8 @@ Trending sort use it.
 
 Run it after refresh_stats.py: it starts from the star count that sets.
 Entries that aren't on GitHub, or whose request fails, keep their last value.
+A project whose repository is gone (`gone`, set by refresh_stats.py) counts 0,
+and its last known total isn't saved again each night.
 
 It also adds each night's star totals to data/stars-history.json (the last
 two weeks). GitHub only lists stars with their dates to signed-in requests,
@@ -96,10 +98,12 @@ def main():
     cutoff = (today - dt.timedelta(days=KEEP_DAYS)).isoformat()
     for e in entries:
         points = {d: n for d, n in history.get(e['id'], {}).items() if d >= cutoff}
-        if e.get('stars') is not None:
+        if e.get('stars') is not None and not e.get('gone'):
             points[today.isoformat()] = e['stars']
         if points:
             history[e['id']] = points
+        else:
+            history.pop(e['id'], None)
     history = {k: v for k, v in history.items() if k in {e['id'] for e in entries}}
     token = os.environ.get('GITHUB_TOKEN', '').strip()
     gh = GitHub(token)
@@ -116,7 +120,7 @@ def main():
     errors, use_api = 0, True
     for entry, m in targets:
         owner, name = m.groups()
-        if not entry.get('stars'):
+        if not entry.get('stars') or entry.get('gone'):
             entry['starsWeek'] = 0
             continue
         n = None
@@ -124,7 +128,7 @@ def main():
             try:
                 n = gained(gh, owner, name, entry['stars'], since)
                 if n is None:
-                    print(f'  {entry["id"]}: not found (404)')
+                    print(f'  {entry["id"]}: gone ({gh.gone_code})')
                     continue
             except FetchError as err:
                 # 401 without a token; 403 when the token can't list another owner's stargazers
@@ -145,7 +149,7 @@ def main():
     if targets and errors == len(targets):
         sys.exit('Every request failed; nothing written.')
 
-    top = sorted((e for e in entries if e.get('starsWeek')), key=lambda e: -e['starsWeek'])[:10]
+    top = sorted((e for e in entries if e.get('starsWeek') and e['stage'] != 'abandoned'), key=lambda e: -e['starsWeek'])[:10]
     print(f'\n{gh.calls} API requests, {errors} errors. Most stars this week:')
     print('\n'.join(f'  +{e["starsWeek"]:<5} {e["title"]} ({e["project"]})' for e in top) or '  none')
 

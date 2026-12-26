@@ -11,6 +11,12 @@ Genre, stage and quality are editorial calls and are never changed. When
 GitHub hints that a stage is out of date, the entry is listed under
 "Suggested review" instead.
 
+A repository that answers 404 (not found) or 451 (blocked for legal reasons)
+is noted on its entry as `gone`, and after three nights in a row it is listed
+under "Suggested review" too. Any other failure (rate limits, server errors,
+timeouts) says nothing about the repository, so it neither counts as a night
+nor clears the note. One successful read clears it.
+
 Standard library only. Set GITHUB_TOKEN to lift the API limit from 60 to
 5,000 requests an hour.
 
@@ -40,6 +46,8 @@ REPO_RE = re.compile(r'https?://(?:www\.)?github\.com/([^/\s]+)/([^/\s#?]+?)(?:\
 VERSION_RE = re.compile(r'(?<!\d)(?<!\d\.)(\d{1,3})\.\d+')
 PRERELEASE_RE = re.compile(r'(?<![a-z])(?:alpha|beta|rc|preview)', re.I)
 STALE_DAYS = 365
+GONE_CODES = {404: 'not found', 451: 'blocked for legal reasons'}
+GONE_NIGHTS = 3  # nights in a row before a gone repository is up for review
 MAX_RETRIES = 5
 
 
@@ -101,6 +109,7 @@ class GitHub:
     def __init__(self, token):
         self.token = token
         self.calls = 0
+        self.gone_code = None  # why the last get() that returned None did
         self.headers = {
             'Accept': 'application/vnd.github+json',
             'X-GitHub-Api-Version': '2022-11-28',
@@ -110,7 +119,7 @@ class GitHub:
             self.headers['Authorization'] = f'Bearer {token}'
 
     def get(self, path):
-        """Decoded JSON for an API path, or None on 404.
+        """Decoded JSON for an API path, or None when it's gone (404 or 451, kept in gone_code).
 
         urllib follows the 301 GitHub sends for a renamed or transferred repo,
         so a move shows up as a full_name that differs from the one asked for.
@@ -122,7 +131,8 @@ class GitHub:
                 with urllib.request.urlopen(req, timeout=30) as resp:
                     return json.load(resp)
             except urllib.error.HTTPError as err:
-                if err.code == 404:
+                if err.code in GONE_CODES:
+                    self.gone_code = err.code
                     return None
                 delay = retry_delay(err, attempt)
                 if delay is None or attempt == MAX_RETRIES:
@@ -151,6 +161,21 @@ def latest_release(releases, prefix=''):
         if best is None or rel['published_at'] > best['published_at']:
             best = rel
     return best
+
+
+def mark_gone(entry, code, today):
+    """Note on the entry that its repository was gone today: the day that was first seen, and how many
+    nights in a row. A second run on the same day doesn't count, and the note stops changing at
+    GONE_NIGHTS, so a project that stays gone doesn't change the data every night."""
+    gone = entry.setdefault('gone', {'since': today, 'last': None, 'nights': 0, 'code': code})
+    gone['code'] = code
+    if gone['nights'] < GONE_NIGHTS and gone['last'] != today:
+        gone.update(last=today, nights=gone['nights'] + 1)
+
+
+def gone_text(entry):
+    gone = entry['gone']
+    return f"{gone['code']} {GONE_CODES[gone['code']]}, first seen {gone['since']}"
 
 
 def is_stable_1_0(rel):
@@ -196,16 +221,20 @@ def main():
         print(f'  That is about {2 * len(targets)} requests, so expect waits for the hourly limit. '
               'Set GITHUB_TOKEN or use --limit.')
 
-    changed, moved, missing, errors, review = [], [], [], [], []
+    changed, moved, missing, back, errors, review = [], [], [], [], [], []
     checked = 0
     for entry, m in targets:
         owner, name = m.groups()
         try:
             repo = gh.get(f'/repos/{owner}/{name}')
             if repo is None:
+                mark_gone(entry, gh.gone_code, today.isoformat())
                 missing.append(entry)
-                print(f'  {entry["id"]}: not found (404) at {entry["repo"]}')
+                print(f'  {entry["id"]}: gone ({gone_text(entry)}) at {entry["repo"]}')
                 continue
+            if entry.pop('gone', None):
+                back.append(entry)
+                print(f'  {entry["id"]}: answers again at {entry["repo"]}')
             prefix = entry.get('releasePrefix') or ''
             releases = gh.get(f"/repos/{repo['full_name']}/releases?per_page={100 if prefix else 10}")
         except FetchError as err:
@@ -235,6 +264,10 @@ def main():
         if rel and entry['stage'] in ('beta', 'development') and is_stable_1_0(rel):
             review.append((entry, f"latest release {rel['tag_name']} is 1.0 or later with no pre-release tag", 'released'))
 
+    # First in the list, which is long enough to lose them in.
+    review[:0] = [(e, f'repository gone {GONE_NIGHTS} nights in a row ({gone_text(e)})', 'abandoned') for e in entries
+                  if e['stage'] != 'abandoned' and e.get('gone', {}).get('nights', 0) >= GONE_NIGHTS]
+
     for entry in entries:
         if entry['updated'] and entry['stage'] != 'abandoned' and not any(r[0] is entry and r[2] == 'abandoned' for r in review):
             days = (today - dt.date.fromisoformat(entry['updated'])).days
@@ -256,8 +289,15 @@ def main():
     print(f'Checked {checked} repos with {gh.calls} API requests; {plural(len(changed), "entry", "entries")} changed.')
     if old_snapshot != meta['snapshot']:
         print(f'  snapshot {show(old_snapshot)} -> {meta["snapshot"]}')
+    # Projects already marked abandoned are only counted, so a new one stands out.
+    known = sum(e['stage'] == 'abandoned' for e in missing)
+    missing = [(e, f'{gone_text(e)}, night {e["gone"]["nights"]} of {GONE_NIGHTS}')
+               for e in missing if e['stage'] != 'abandoned']
+    if known:
+        print(f'  {plural(known, "abandoned project is", "abandoned projects are")} still gone.')
     for title, items in (('Moved (update repo by hand)', [f'{label(e)}: {e["repo"]} -> {url}' for e, url in moved]),
-                         ('Not found (404)', [f'{label(e)}: {e["repo"]}' for e in missing]),
+                         ('Gone (404 or 451)', [f'{label(e)}: {e["repo"]} ({why})' for e, why in missing]),
+                         ('Back again', [f'{label(e)}, stage {e["stage"]}: {e["repo"]}' for e in back]),
                          ('Errors', [f'{label(e)}: {msg}' for e, msg in errors])):
         if items:
             print(f'\n{title}:')
@@ -285,7 +325,8 @@ def main():
               'Stage, genre and quality are never changed automatically. Edit `data/recomps.js` by hand if you agree.', '']
         md += [f'- {label(e, True)}, stage `{e["stage"]}`: {why}. Suggest `{s}`.' for e, why, s in review] or ['Nothing to review.']
         for title, items in (('Moved repos', [f'- {label(e, True)}: {e["repo"]} → {url}' for e, url in moved]),
-                             ('Not found (404)', [f'- {label(e, True)}: {e["repo"]}' for e in missing]),
+                             ('Gone (404 or 451)', [f'- {label(e, True)}: {e["repo"]} ({why})' for e, why in missing]),
+                             ('Back again', [f'- {label(e, True)}, stage `{e["stage"]}`: {e["repo"]}' for e in back]),
                              ('Errors', [f'- {label(e, True)}: {msg}' for e, msg in errors])):
             if items:
                 md += ['', f'### {title}', ''] + items

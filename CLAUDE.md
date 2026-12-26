@@ -72,7 +72,9 @@ recomp.fyi and the Quiver Launcher catalog, which were used to find projects.
   workflow runs it; you run it to check your work.
 - Nightly (`refresh-data.yml`): stars, last push and versions (`refresh_stats.py`), the game-files check
   (`check_roms.py`, which hides projects that hand out ROMs via `romFiles` until they stop), covers, platforms,
-  features, star history, visits, ratings, and release announcements. Don't clear `romFiles` by hand.
+  features, star history, visits, ratings, and release announcements. Don't clear `romFiles` by hand. A repository
+  that answers 404 or 451 gets a `gone` note, and is suggested for review after three nights; the stage and tier
+  are still changed by hand.
 
 Use the repo's virtual environment (it has Pillow). On Windows, set `PYTHONIOENCODING=utf-8`, or Python crashes
 printing emoji and accented names.

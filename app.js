@@ -37,9 +37,9 @@
 
   // Trending ranks by people who opened each project here in the last 3 days (visitsWeek, from
   // tools/track_visits.py). Until there are any, it uses GitHub stars gained this week
-  // (starsWeek, from tools/track_stars.py).
+  // (starsWeek, from tools/track_stars.py). Abandoned projects don't trend.
   const BY_VISITS = DATA.some((e) => e.visitsWeek > 0);
-  const trendOf = (e) => (BY_VISITS ? e.visitsWeek : e.starsWeek);
+  const trendOf = (e) => (e.stage === 'abandoned' ? 0 : BY_VISITS ? e.visitsWeek : e.starsWeek);
 
   const SORTS = {
     quality: { label: 'Quality', dir: 'asc', get: (e) => TIER_ORDER.indexOf(e.quality), dirs: ['Best first', 'Worst first'] },
