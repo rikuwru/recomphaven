@@ -78,5 +78,8 @@ window.RECOMPHAVEN_CREDITS = [
   {"name": "u0rhs", "site": "github", "for": "Submitted Burnout 3 Native"},
   {"name": "PipeKnight", "site": "github", "for": "Submitted nine PS2 racing recomps and DRIG, the Race Driver: GRID engine"},
   {"name": "ablindingnight", "site": "github", "for": "Submitted Nice Crash, the Excite Truck port"},
-  {"name": "kirianL", "site": "github", "for": "Submitted CraftedRecomp, the Yoshi's Crafted World recomp"}
+  {"name": "kirianL", "site": "github", "for": "Submitted CraftedRecomp, the Yoshi's Crafted World recomp"},
+  {"name": "startuga", "site": "github", "for": "Submitted Project Little Angels, the Bayonetta 2 port"},
+  {"name": "hankaiyanh-dot", "site": "github", "for": "Submitted NFSMW2012 Recomp, the Need for Speed: Most Wanted (2012) recomp"},
+  {"name": "Jayar-0", "site": "github", "for": "Submitted On Tour DX, the Guitar Hero: On Tour recomp"}
 ];
